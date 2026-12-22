@@ -56,13 +56,31 @@ chrome.tabs.query({ url: 'https://gemini.google.com/*' }).then((tabs) => {
 
 // ── WebSocket connection to local server ────────────────────────
 
-function connect() {
-  if (ws?.readyState === WebSocket.OPEN) return;
+let wsUrlIndex = 0;
+const WS_URLS = ['ws://127.0.0.1:8085', 'ws://localhost:8085'];
+let lastWsError = null;
 
-  ws = new WebSocket('ws://localhost:8085');
+function connect() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  const url = WS_URLS[wsUrlIndex % WS_URLS.length];
+  try {
+    ws = new WebSocket(url);
+  } catch (e) {
+    lastWsError = `ctor ${url}: ${e.message}`;
+    console.error('[Bridge BG] WebSocket error:', lastWsError);
+    wsUrlIndex++;
+    reconnectTimer = setTimeout(connect, 3000);
+    return;
+  }
 
   ws.onopen = () => {
-    console.log('[Bridge BG] WebSocket connected');
+    lastWsError = null;
+    console.log('[Bridge BG] WebSocket connected to', url);
     ws.send(JSON.stringify({ action: 'identify', role: 'extension' }));
     if (pendingResponseObj) {
       console.log('[Bridge BG] Sending pending response for req', pendingResponseObj.requestId);
@@ -111,14 +129,19 @@ function connect() {
     }
   };
 
-  ws.onclose = () => {
-    console.log('[Bridge BG] WebSocket disconnected, reconnecting in 3s...');
+  ws.onclose = (ev) => {
+    console.log(`[Bridge BG] WebSocket disconnected from ${url} (code=${ev.code} reason=${ev.reason || 'none'}), reconnecting in 3s...`);
     stopKeepalive();
     ws = null;
+    wsUrlIndex++;
     reconnectTimer = setTimeout(connect, 3000);
   };
 
-  ws.onerror = () => ws?.close();
+  ws.onerror = (err) => {
+    lastWsError = `error ${url}`;
+    console.error('[Bridge BG] WebSocket error on', url, err);
+    try { ws?.close(); } catch {}
+  };
 }
 
 function startKeepalive() {

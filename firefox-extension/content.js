@@ -12,20 +12,26 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+// Keep Firefox MV3 event page & WebSocket alive while a Gemini tab is open
+setInterval(() => {
+  try { chrome.runtime.sendMessage({ action: "ping" }).catch(() => {}); } catch {}
+}, 20_000);
+
 function detectGeminiMode() {
   try {
-    const pill = document.querySelector('[data-test-id="logo-pill-label-container"]');
-    if (!pill) return { model: 'unknown', extendedThinking: false };
+    const pill = document.querySelector('[data-test-id="logo-pill-label-container"], button[aria-label*="mode"], button[aria-label*="model"]');
+    const modelText = (pill?.textContent || '').trim();
+    if (!modelText) return { model: 'Neon/Web', extendedThinking: false };
 
     const primary = pill.querySelector('.picker-primary-text');
     const secondary = pill.querySelector('.picker-secondary-text');
 
-    const model = primary?.textContent?.trim() || 'unknown';
-    const thinking = secondary?.textContent?.trim() || '';
+    const model = primary?.textContent?.trim() || modelText.split(/\s+/)[0] || 'unknown';
+    const thinking = (secondary?.textContent || modelText).toLowerCase();
 
     return {
       model,
-      extendedThinking: thinking.toLowerCase().includes('extended')
+      extendedThinking: thinking.includes('extended') || thinking.includes('high') || thinking.includes('think')
     };
   } catch {
     return { model: 'unknown', extendedThinking: false };
@@ -53,11 +59,35 @@ async function doInject(prompt, requestId) {
   // 2. Count existing response containers before sending
   const initialCount = document.querySelectorAll(".response-container").length;
 
-  // 3. Paste prompt
+  // 3. Insert prompt cleanly on Firefox + Gemini Quill editor
   inputEl.focus();
-  document.execCommand("insertText", false, prompt);
-  inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+  try {
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(inputEl);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch {}
+  let inserted = false;
+  try {
+    inserted = document.execCommand("insertText", false, prompt);
+  } catch {}
+  if (!inserted || (inputEl.textContent || "").trim().length < Math.min(prompt.trim().length, 10)) {
+    inputEl.innerHTML = "";
+    for (const line of prompt.split("\n")) {
+      const p = document.createElement("p");
+      if (line.length === 0) p.appendChild(document.createElement("br"));
+      else p.textContent = line;
+      inputEl.appendChild(p);
+    }
+  }
+  inputEl.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  inputEl.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
   await sleep(800);
+
+  if ((inputEl.textContent || inputEl.value || "").trim().length < Math.min(prompt.trim().length, 5)) {
+    throw new Error("Prompt text was not accepted by Gemini input box");
+  }
 
   // 4. Click send button
   const sendBtn = findSendButton();
