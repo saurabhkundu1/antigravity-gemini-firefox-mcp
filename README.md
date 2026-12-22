@@ -29,7 +29,7 @@ MCP server and Firefox MV3 extension that connects **Google Antigravity** (or an
 ### 1. Install dependencies
 
 ```bash
-git clone https://github.com/<your-username>/antigravity-gemini-firefox-mcp.git
+git clone https://github.com/saurabhkundu1/antigravity-gemini-firefox-mcp.git
 cd antigravity-gemini-firefox-mcp/gemini-bridge
 npm install
 ```
