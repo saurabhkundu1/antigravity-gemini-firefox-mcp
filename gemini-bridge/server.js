@@ -211,7 +211,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       {
         name: "ask_gemini_web",
         description:
-          "Send a prompt to Gemini in Firefox and return the response. When 'workspace' is provided (autonomous mode), the bridge runs Gemini's local file/command tool loop internally and returns the final verified summary (or a job_id if still running after 140s so you can call wait_gemini_job).",
+          "Send a prompt to Gemini in Firefox and return the response. Recommended: omit 'workspace' (Planner/Reviewer mode, 1-2 calls; Antigravity executes). Optional: pass 'workspace' for jailed autonomous mode (paced, max_steps default 10, max 25; note web UI ToS/account risk).",
         inputSchema: {
           type: "object",
           properties: {
@@ -229,7 +229,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
             max_steps: {
               type: "number",
-              description: "Max tool-loop iterations in autonomous mode (default 20, max 40).",
+              description: "Max tool-loop iterations in autonomous mode (default 10, max 25).",
             },
             wait_seconds: {
               type: "number",
@@ -310,11 +310,14 @@ async function sendPromptToExtension(prompt) {
 const jobs = new Map();
 let jobCounter = 0;
 
+const TURN_PACING_MS = 2_500;
+
 function runAgentJob(job, absRoot, userPrompt) {
   job.donePromise = (async () => {
     let currentPrompt = `${buildAgentSystemPrompt(absRoot)}\n\nTASK:\n${userPrompt}`;
     try {
       for (let step = 1; step <= job.maxSteps; step++) {
+        if (step > 1) await new Promise((r) => setTimeout(r, TURN_PACING_MS));
         job.turn = step;
         logToFile(`[Agent ${job.id}] Step ${step}/${job.maxSteps} sending to Gemini...`);
         const reply = await sendPromptToExtension(currentPrompt);
@@ -406,7 +409,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const userPrompt = String(args.prompt ?? "");
   const workspace = args.workspace ? String(args.workspace) : "";
   const autonomous = typeof args.autonomous === "boolean" ? args.autonomous : Boolean(workspace);
-  const maxSteps = Math.max(1, Math.min(40, Number(args.max_steps) || 20));
+  const maxSteps = Math.max(1, Math.min(25, Number(args.max_steps) || 10));
 
   try {
     if (!autonomous) {
