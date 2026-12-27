@@ -264,8 +264,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 
 async function sendPromptToExtension(prompt) {
   if (!chromeClient || chromeClient.readyState !== 1) {
-    logToFile("Warning: Chrome extension not connected, waiting up to 20s...");
-    for (let i = 0; i < 20; i++) {
+    logToFile("Warning: Chrome extension not connected, waiting up to 40s...");
+    for (let i = 0; i < 40; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       if (chromeClient && chromeClient.readyState === 1) {
         logToFile("Extension reconnected during wait time");
@@ -283,12 +283,12 @@ async function sendPromptToExtension(prompt) {
 
   const res = await new Promise((resolve) => {
     const timeout = setTimeout(() => {
-      logToFile(`Error: Request ${requestId} timed out after 600s`);
+      logToFile(`Error: Request ${requestId} timed out after 1200s`);
       pendingRequests.delete(requestId);
       resolve({
-        content: [{ type: "text", text: `Error: Request timed out after 600s (req: ${requestId}).` }],
+        content: [{ type: "text", text: `Error: Request timed out after 1200s (req: ${requestId}).` }],
       });
-    }, 600_000);
+    }, 1_200_000);
 
     pendingRequests.set(requestId, { resolve, timeout });
 
@@ -413,8 +413,32 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   try {
     if (!autonomous) {
-      const reply = await sendPromptToExtension(userPrompt);
-      return { content: [{ type: "text", text: reply }] };
+      const jobId = `job_${Date.now()}_${++jobCounter}`;
+      const job = {
+        id: jobId,
+        status: "running",
+        result: "",
+        trace: [],
+        filesModified: new Set(),
+        turn: 1,
+        maxSteps: 1,
+        createdAt: Date.now(),
+        donePromise: null,
+      };
+      jobs.set(jobId, job);
+      job.donePromise = (async () => {
+        try {
+          const reply = await sendPromptToExtension(userPrompt);
+          job.status = "done";
+          job.result = reply;
+          return reply;
+        } catch (err) {
+          job.status = "error";
+          job.result = `Error: ${err.message}`;
+          return job.result;
+        }
+      })();
+      return await waitForJob(job, waitMs);
     }
 
     if (!workspace || !fs.existsSync(workspace) || !fs.statSync(workspace).isDirectory()) {

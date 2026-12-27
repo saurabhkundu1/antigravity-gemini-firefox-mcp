@@ -1,3 +1,5 @@
+const api = typeof browser !== "undefined" ? browser : chrome;
+
 let ws = null;
 let reconnectTimer = null;
 let pendingResponseObj = null;
@@ -29,16 +31,16 @@ function trackTab(tabId, url) {
 }
 
 // Listen for tab changes
-chrome.tabs.onCreated.addListener((tab) => {
+api.tabs.onCreated.addListener((tab) => {
   if (tab.url) trackTab(tab.id, tab.url);
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   const url = changeInfo.url || tab.url;
   if (url) trackTab(tabId, url);
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+api.tabs.onRemoved.addListener((tabId) => {
   const had = geminiTabIds.has(tabId);
   geminiTabIds.delete(tabId);
   if (focusedTabId === tabId) {
@@ -47,7 +49,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // Initial scan of already-open Gemini tabs
-chrome.tabs.query({ url: 'https://gemini.google.com/*' }).then((tabs) => {
+api.tabs.query({ url: 'https://gemini.google.com/*' }).then((tabs) => {
   for (const tab of tabs) {
     geminiTabIds.add(tab.id);
     if (focusedTabId === null) focusedTabId = tab.id;
@@ -110,7 +112,7 @@ function connect() {
           return;
         }
 
-        chrome.tabs.sendMessage(tabId, {
+        api.tabs.sendMessage(tabId, {
           action: 'inject', prompt: data.prompt, requestId: data.requestId
         }).catch((err) => {
           console.error('[Bridge BG] Message send error:', err);
@@ -162,7 +164,7 @@ function stopKeepalive() {
 
 // ── Message handlers ────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Keepalive ping from content script
   if (message.action === 'ping') {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -197,7 +199,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const sendFinalResponse = () => {
       // Query the focused tab for its current Gemini mode
       const maybeQueryMode = focusedTabId
-        ? chrome.tabs.sendMessage(focusedTabId, { action: 'getMode' })
+        ? api.tabs.sendMessage(focusedTabId, { action: 'getMode' })
             .then((mode) => { if (mode) currentMode = mode; })
             .catch(() => {})
         : Promise.resolve();
@@ -213,7 +215,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     for (const tabId of tabIds) {
-      chrome.tabs.get(tabId).then((tab) => {
+      api.tabs.get(tabId).then((tab) => {
         tabs.push({ tabId, title: tab.title, focused: tabId === focusedTabId });
         completed++;
         if (completed === tabIds.length) sendFinalResponse();
@@ -233,7 +235,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (geminiTabIds.has(tabId)) {
       focusedTabId = tabId;
       // Also bring the tab to the foreground
-      chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      api.tabs.update(tabId, { active: true }).catch(() => {});
     }
     sendResponse({ success: true });
     return;

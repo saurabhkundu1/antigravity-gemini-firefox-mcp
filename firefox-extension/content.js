@@ -1,4 +1,6 @@
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+const api = typeof browser !== "undefined" ? browser : chrome;
+
+api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "inject") {
     executeGeminiPrompt(message.prompt, message.requestId);
   }
@@ -14,7 +16,7 @@ function sleep(ms) {
 
 // Keep Firefox MV3 event page & WebSocket alive while a Gemini tab is open
 setInterval(() => {
-  try { chrome.runtime.sendMessage({ action: "ping" }).catch(() => {}); } catch {}
+  try { api.runtime.sendMessage({ action: "ping" }).catch(() => {}); } catch {}
 }, 20_000);
 
 function detectGeminiMode() {
@@ -43,13 +45,13 @@ async function executeGeminiPrompt(prompt, requestId) {
     await doInject(prompt, requestId);
   } catch (e) {
     console.error("[Gemini Bridge] Error:", e);
-    chrome.runtime.sendMessage({ action: "response", text: `Error: ${e.message}`, requestId });
+    api.runtime.sendMessage({ action: "response", text: `Error: ${e.message}`, requestId });
   }
 }
 
 async function doInject(prompt, requestId) {
   const mode = detectGeminiMode();
-  const timeoutMs = mode.extendedThinking ? 600_000 : 180_000;
+  const timeoutMs = mode.extendedThinking ? 1_200_000 : 360_000;
   console.log(`[Gemini Bridge] Mode: ${mode.model}${mode.extendedThinking ? ' + Extended' : ''}, timeout: ${timeoutMs / 1000}s`);
 
   // 1. Find input field
@@ -98,7 +100,7 @@ async function doInject(prompt, requestId) {
   const response = await waitForNewResponse(initialCount, timeoutMs);
   if (!response) throw new Error("No response text extracted");
 
-  chrome.runtime.sendMessage({
+  api.runtime.sendMessage({
     action: "response",
     text: response,
     requestId,
@@ -144,11 +146,23 @@ function findSendButton() {
 
 async function waitForNewResponse(initialCount, timeoutMs) {
   return new Promise((resolve) => {
-    let stableTimer = null;
     let lastText = "";
     let lastChange = Date.now();
+    let sawText = false;
+    const startTime = Date.now();
 
-    const obs = new MutationObserver(() => {
+    const finish = (text) => {
+      clearInterval(pollTimer);
+      resolve(text);
+    };
+
+    // Poll every 500ms instead of unthrottled MutationObserver (prevents freezing Firefox)
+    const pollTimer = setInterval(() => {
+      if (Date.now() - startTime >= timeoutMs) {
+        finish(extractLatestResponse());
+        return;
+      }
+
       const containers = document.querySelectorAll(".response-container");
       if (containers.length <= initialCount) return;
 
@@ -160,24 +174,13 @@ async function waitForNewResponse(initialCount, timeoutMs) {
       if (!text) return;
 
       if (text !== lastText) {
+        sawText = true;
         lastText = text;
         lastChange = Date.now();
-        if (stableTimer) clearTimeout(stableTimer);
-        stableTimer = setTimeout(() => {
-          obs.disconnect();
-          resolve(text);
-        }, 3000);
+      } else if (sawText && Date.now() - lastChange >= 6000) {
+        finish(text);
       }
-    });
-
-    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-
-    setTimeout(() => {
-      obs.disconnect();
-      if (stableTimer) clearTimeout(stableTimer);
-      const text = extractLatestResponse();
-      resolve(text);
-    }, timeoutMs);
+    }, 500);
   });
 }
 
