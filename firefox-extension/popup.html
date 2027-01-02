@@ -22,6 +22,7 @@
       gap: 8px;
     }
     h1 .logo { font-size: 18px; }
+    h1 .ver { font-size: 10px; color: #8892b0; margin-left: auto; font-weight: 400; }
 
     .section {
       background: #16213e;
@@ -53,6 +54,38 @@
     .dot.red { background: #f87171; }
     .dot.yellow { background: #fbbf24; }
 
+    .token-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .token-row input {
+      flex: 1;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #e0e0e0;
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-family: monospace;
+    }
+    .token-row button {
+      background: #4ade80;
+      color: #1a1a2e;
+      border: none;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .token-hint {
+      font-size: 10px;
+      color: #8892b0;
+      margin-top: 4px;
+      word-break: break-all;
+    }
+
     .tab-item {
       display: flex;
       align-items: center;
@@ -80,10 +113,7 @@
       border-radius: 4px;
       font-weight: 600;
     }
-    .tab-item input[type="radio"] {
-      accent-color: #4ade80;
-      cursor: pointer;
-    }
+    .tab-item input[type="radio"] { accent-color: #4ade80; cursor: pointer; }
 
     .empty-state {
       color: #8892b0;
@@ -99,6 +129,7 @@
       padding: 6px 8px;
       border-radius: 6px;
       font-weight: 500;
+      font-size: 12px;
     }
     .global-status.ok { background: #0a2e1a; color: #4ade80; }
     .global-status.warn { background: #2e1a0a; color: #fbbf24; }
@@ -112,52 +143,67 @@
       border-radius: 4px;
       cursor: pointer;
       font-size: 11px;
-      margin-left: auto;
     }
     #refresh-btn:hover { border-color: #4ade80; color: #4ade80; }
 
+    .provider-badge {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+    }
+    .provider-badge.gemini { background: #3b82f6; color: #ffffff; }
+    .provider-badge.deepseek { background: #0ea5e9; color: #0f172a; }
+    .health-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      padding: 3px 0;
+    }
     .mode-display {
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 4px 0;
     }
-    .mode-model {
-      font-size: 14px;
-      font-weight: 600;
-      color: #ffffff;
-    }
-    .mode-thinking {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-weight: 500;
-    }
+    .mode-model { font-size: 14px; font-weight: 600; color: #ffffff; }
+    .mode-thinking { font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 500; }
     .mode-thinking.extended { background: #fbbf24; color: #1a1a2e; }
     .mode-thinking.off { background: #334155; color: #8892b0; }
     .mode-unknown { color: #8892b0; font-style: italic; }
-
-    .error-text { color: #f87171; font-size: 12px; }
+    .error-text { color: #f87171; font-size: 11px; }
   </style>
 </head>
 <body>
-  <h1><span class="logo">&#9670;</span> Gemini Bridge</h1>
+  <h1><span class="logo">&#9670;</span> AI Bridge <span class="ver">v1.4.0</span></h1>
 
   <div class="section">
     <div class="section-title">Server Connection</div>
-    <div class="status-row" id="server-status">
+    <div class="status-row">
       <span class="dot" id="server-dot"></span>
       <span id="server-text">Checking...</span>
     </div>
   </div>
 
   <div class="section">
-    <div class="section-title">Active Model</div>
-    <div id="mode-display"></div>
+    <div class="section-title">Auth Token</div>
+    <div class="token-row">
+      <input type="password" id="token-input" placeholder="Paste token from ~/.antigravity-gemini-mcp/token">
+      <button id="save-token-btn">Save</button>
+    </div>
+    <div class="token-hint" id="token-hint"></div>
   </div>
 
   <div class="section">
-    <div class="section-title">Gemini Tabs</div>
+    <div class="section-title">Providers &amp; Selectors</div>
+    <div id="providers-health"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Open AI Tabs</div>
     <div id="tab-list"></div>
   </div>
 
@@ -165,7 +211,7 @@
     <div id="global-status"></div>
   </div>
 
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px; gap:8px;">
     <button id="refresh-btn">&#x21bb; Refresh</button>
     <span id="error-text" class="error-text"></span>
   </div>

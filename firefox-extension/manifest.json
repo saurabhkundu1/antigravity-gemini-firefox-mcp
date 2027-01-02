@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "Antigravity-to-Gemini Bridge (Firefox)",
-  "version": "1.2",
-  "description": "Relay prompts from Antigravity MCP server to Gemini web in Firefox and return responses.",
+  "name": "Antigravity-to-AI Bridge (Firefox)",
+  "version": "1.4.0",
+  "description": "Relay prompts from Antigravity MCP server to Gemini or DeepSeek web in Firefox and return responses.",
   "browser_specific_settings": {
     "gecko": {
       "id": "gemini-browser-mcp@local.firefox",
@@ -13,13 +13,14 @@
     "tabs",
     "storage",
     "https://gemini.google.com/*",
+    "https://chat.deepseek.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
   ],
   "content_security_policy": "script-src 'self'; object-src 'self'; connect-src 'self' ws://127.0.0.1:8085 ws://localhost:8085 http://127.0.0.1:8085 http://localhost:8085;",
   "browser_action": {
     "default_popup": "popup.html",
-    "default_title": "Gemini Bridge"
+    "default_title": "AI Bridge (Gemini + DeepSeek)"
   },
   "background": {
     "scripts": ["background.js"],
@@ -27,7 +28,10 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://gemini.google.com/*"],
+      "matches": [
+        "https://gemini.google.com/*",
+        "https://chat.deepseek.com/*"
+      ],
       "js": ["content.js"]
     }
   ]

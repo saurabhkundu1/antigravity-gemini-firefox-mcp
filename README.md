@@ -2,7 +2,7 @@
 
 > **⚠️ Account & Terms-of-Service Warning:** This tool automates the consumer `gemini.google.com` web UI via DOM injection. Using it heavily (especially in rapid multi-turn autonomous loops) may violate Google's Terms of Service and carry account-restriction risk. Use it sparingly for low-frequency planning/review prompts—or use the **official Gemini API** for high-volume automation.
 
-MCP server and Firefox extension (MV2 persistent background) that connects **Google Antigravity** (or any stdio MCP client) to **Gemini in Mozilla Firefox**.
+MCP server and Firefox extension (MV2 persistent background) that connects **Google Antigravity** (or any stdio MCP client) to **Gemini** and **DeepSeek** in Mozilla Firefox.
 
 **Recommended workflow — Planner / Reviewer Mode (default):** Send 1–2 focused prompts to **Gemini Neon** in Firefox for planning, architecture, debugging insight, or code review, then let **Antigravity (Helium/Hydrogen)** execute edits and run tests with its native harness. This is faster, more reliable, stretches your Gemini web quota much further, and significantly reduces automated-UI risk.
 
@@ -12,17 +12,28 @@ MCP server and Firefox extension (MV2 persistent background) that connects **Goo
 
 ## What This Fork Adds
 
-- **Firefox Persistent Extension (`firefox-extension/` v1.2):**
+- **Firefox Persistent Extension (`firefox-extension/` v1.4.0):**
+  - Supports **`gemini`** (`https://gemini.google.com/*`) and **`deepseek`** (`https://chat.deepseek.com/*`) with tight permissions (no `<all_urls>`).
+  - Independent per-provider tab tracking, `FOCUS` selection, model badge, and selector health in `popup.html` (`GM` / `DS`).
+  - React-safe `<textarea>` injection (native value setter + `input` event + `Enter` fallback) and shared Send/Stop slot guard for DeepSeek.
+  - DeepThink / `model-thoughts` stripping + odd-fence code-block completion guard so streaming replies aren't cut off early.
   - Gecko MV2 manifest (`browser_specific_settings.gecko`, `persistent: true`, explicit localhost CSP) so Firefox never kills the background WebSocket after 30s idle.
-  - Uses `browser.*` Promise API (via `const api = typeof browser !== "undefined" ? browser : chrome;`) so MV2 background and content scripts never crash on `.then`/`.catch`.
-  - Reliable text insertion for Gemini's Quill editor (`execCommand('insertText')` + DOM `<p>` fallback + empty-input guard).
-  - Lightweight `500ms` response polling (`6s` stabilization, `6 min` standard / `20 min` extended timeout) instead of an unthrottled `MutationObserver` to avoid slowing down Firefox on long prompts/replies.
-  - WebSocket reconnect fallback (`ws://127.0.0.1:8085` -> `ws://localhost:8085`) with `CONNECTING` guard to avoid duplicate sockets.
+  - Uses `browser.*` Promise API (via `const api = typeof browser !== "undefined" ? browser : chrome;`) so MV2 background, content, and popup scripts never crash on `.then`/`.catch`.
+  - Centralized `SELECTORS` fallback registry + `healthCheck` diagnostic surfaced in both `popup.js` and `gemini_health_check`.
+  - Thinking-aware completion gate: holds stabilization while the **Stop** button is visible, strips collapsible `model-thoughts` reasoning blocks from final output, and finishes fast (`2.5s`) once Copy/Thumbs action icons appear (`6s` fallback).
+  - Per-request `new_chat` support + `execCommand('insertText')` / DOM `<p>` fallback / empty-input guard.
+  - Lightweight `500ms` response polling (`6 min` standard / `20 min` extended timeout) instead of an unthrottled `MutationObserver` to avoid slowing down Firefox.
+  - Buffered reply replay (`unackedResponse` in `browser.storage.local`) automatically replays unacked responses on WebSocket reconnect.
+  - WebSocket reconnect fallback (`ws://127.0.0.1:8085` -> `ws://localhost:8085`) with `CONNECTING` guard + **Auth Token** UI in `popup.html`.
   - *(Tip: if you use Auto Tab Discard or a tab sleeper, whitelist `gemini.google.com`.)*
-- **Safer Dual-Mode MCP Server (`gemini-bridge/tools.js` + `server.js`):**
-  - **Default Planner/Reviewer mode:** Single-turn `ask_gemini_web({ prompt })` — wrapped in resumable `jobs` + `wait_gemini_job` so replies >140s (up to 20 min) are never dropped at Antigravity's 3-minute MCP call timeout.
+- **Hardened Dual-Mode MCP Server (`gemini-bridge/tools.js` + `server.js` v1.4.0):**
+  - Optional `provider: "gemini" | "deepseek"` (default `"gemini"`) on `ask_gemini_web` and `gemini_health_check`, with per-provider single-flight locking so overlapping calls never collide inside the same tab while Gemini and DeepSeek can run independently.
+  - **Origin & Auth Security:** Binds strictly to `127.0.0.1`, verifies `moz-extension://` origin (blocks CSWSH with `403`), auto-generates a 32-byte shared secret at `~/.antigravity-gemini-mcp/token` (`0600`), and validates it with `timingSafeEqual` on `identify`.
+  - **Disk-Backed Job Store:** Atomically persists jobs to `~/.antigravity-gemini-mcp/jobs.json` (auto-prunes `>24h`) and recovers replayed responses across MCP server restarts.
+  - **Default Planner/Reviewer mode:** Single-turn `ask_gemini_web({ prompt, new_chat? })` — wrapped in resumable `jobs` + `wait_gemini_job` so replies >140s (up to 20 min) are never dropped at Antigravity's 3-minute MCP call timeout.
   - **Optional Autonomous Workspace mode:** Pass `workspace` on `ask_gemini_web` for workspace-jailed tools (`list_dir`, `read_file`, `search_text`, `write_file`, `replace_text` with Windows CRLF support, and `run_cmd`).
-  - Safer autonomous defaults: `max_steps` defaults to `10` (max `25`) with a `2.5s` pacing delay between turns to avoid rapid-fire UI hammering.
+  - Safer autonomous defaults: `max_steps` defaults to `10` (max `25`) with a `2.5s` pacing delay between turns.
+  - New `gemini_health_check` MCP tool for instant connectivity, auth, model, and selector diagnostics.
   - Doubled timeouts: `40s` extension reconnect wait and `20 min` (`1200s`) per-request timeout.
   - Parses both fenced ```` ```tool ```` JSON blocks and Gemini DOM-stripped code blocks.
   - Resumable `wait_gemini_job` tool with a 140s soft deadline so long tasks never hit Antigravity's 3-minute MCP call timeout.
@@ -69,22 +80,27 @@ Restart Antigravity (or reload MCP servers).
 1. Open `about:debugging` in Firefox -> **This Firefox**.
 2. Click **Load Temporary Add-on...** and select `firefox-extension/manifest.json`.
 3. Open `https://gemini.google.com`, select your preferred model (e.g., **Neon**), and refresh the tab (`F5`).
-4. Click the **Gemini Bridge** popup icon and confirm it shows **Connected**.
+4. On first launch of `v1.3.0`, copy the auto-generated auth token from `~/.antigravity-gemini-mcp/token`, paste it into the **Auth Token** box inside the **Gemini Bridge** popup, click **Save**, and confirm it shows **Connected & authenticated**.
 
 > Note: Firefox removes temporary add-ons on browser restart, so repeat step 3 after reopening Firefox.
 
 ## Tools Exposed
 
 ### `ask_gemini_web`
-- `prompt` (required): Focused prompt, plan request, or code-review question for Gemini in Firefox.
+- `prompt` (required): Focused prompt, plan request, or code-review question for the target browser AI tab.
+- `provider` (optional): `"gemini"` (default) or `"deepseek"`.
+- `new_chat` (optional): Start a fresh chat before sending the prompt (default `false`).
 - `workspace` (optional): Absolute path to a local folder. Enables optional autonomous mode inside that folder.
 - `autonomous` (optional): Defaults to `true` only when `workspace` is set, `false` otherwise. **Recommended: omit `workspace` and let Antigravity execute.**
 - `max_steps` (optional): Max tool-loop turns in autonomous mode (default `10`, max `25`).
 - `wait_seconds` (optional): Soft wait before returning a resumable `job_id` (default `140`, max `150`).
 
 ### `wait_gemini_job`
-- `job_id` (required): Continue waiting for a running autonomous task returned as `STILL_RUNNING`.
+- `job_id` (required): Continue waiting for a running task returned as `STILL_RUNNING` (persisted across server restarts in `~/.antigravity-gemini-mcp/jobs.json`).
 - `wait_seconds` (optional): Soft wait in seconds (default `140`, max `150`).
+
+### `gemini_health_check`
+- `provider` (optional): `"gemini"` (default) or `"deepseek"`. Returns WebSocket connection/auth state, active model, tab count, `inflightByProvider`, and DOM selector match counts without sending a prompt.
 
 ## Optional Global Antigravity Rule (`~/.gemini/config/GEMINI.md`)
 
